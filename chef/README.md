@@ -132,7 +132,60 @@ gcloud storage rsync -r \
 
 ---
 
-## 5. Access & permissions (important)
+## 5. Two accounts: Chef's bucket vs PI's bucket
+
+Chef and PI buckets live in **different GCP projects and need different credentials**.
+Using the wrong one fails with a 403 (`storage.objects.get`/`.list` denied) — e.g. trying
+to push to `chef-sandi-data` while the PI service account is active.
+
+| Bucket | Project | Account to use |
+|---|---|---|
+| `gs://chef-sandi-data/…` (Chef's own) | Chef | `inkyu@chefrobotics.ai` |
+| `gs://chef-robotics-raw-data/…` (PI partner drop-box) | `pi-external-partners` | `chef-robotics-external-sa@pi-external-partners.iam.gserviceaccount.com` |
+
+Both credentials are authenticated (`gcloud auth list`). Two ways to select:
+
+**A) Named configurations (set up on this machine).** Two configs bind an account (+project);
+switch with one command. `chef`'s project is intentionally unset (not needed for storage —
+set it with `gcloud config set project <id> --configuration=chef` if you run other commands).
+
+| Config | Account | Project |
+|---|---|---|
+| `chef` | `inkyu@chefrobotics.ai` | _(unset)_ |
+| `pi`   | `chef-robotics-external-sa@pi-external-partners…` | `pi-external-partners` |
+
+```bash
+gcloud config configurations activate chef    # then target gs://chef-sandi-data/…
+gcloud config configurations activate pi      # then target gs://chef-robotics-raw-data/…
+gcloud config configurations list             # see which is active
+# or, without switching the active one:  gcloud storage … --configuration=chef
+```
+
+To recreate them from scratch:
+```bash
+gcloud config configurations create chef
+gcloud config set account inkyu@chefrobotics.ai
+gcloud config configurations create pi
+gcloud config set account chef-robotics-external-sa@pi-external-partners.iam.gserviceaccount.com
+gcloud config set project pi-external-partners
+```
+
+**B) Per-command `--account` (stateless, overrides the active config):**
+```bash
+gcloud storage cp -r ./<dataset> gs://chef-sandi-data/raw-datasets/v2/ \
+  --account=inkyu@chefrobotics.ai
+gcloud storage rsync -r ~/workspace/dataset/sandi/<name> \
+  gs://chef-robotics-raw-data/$(date +%F)_<name> \
+  --account=chef-robotics-external-sa@pi-external-partners.iam.gserviceaccount.com
+```
+
+> Note: `cp -r <dir> gs://chef-sandi-data/raw-datasets/v2/` (nested `…/v2/<dataset>/`) is the
+> correct layout for **Chef's** bucket. Only **PI's** bucket uses the flat
+> `<date>_<name>/` convention (§4) — don't mix the two up.
+
+---
+
+## 6. Access & permissions (important)
 
 The external-partner service account `chef-robotics-external-sa@pi-external-partners`
 is intentionally narrow — an **append/list-only drop-box**:
